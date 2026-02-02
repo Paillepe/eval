@@ -4,19 +4,124 @@
   gather_facts: false
 
   vars:
-    app_image: "tp-app:latest"
-    http_port: 8080
-    app_port: 5000
+    nginx_port: "{{ NGINX_PORT }}"
+    app_port: "{{ APP_PORT }}"
+    image_name: "{{ APP_IMAGE }}"
+    env: "{{ APP_ENV }}"
 
   tasks:
-    - name: TODO - Ensure Docker is available (or document requirement)
-      ansible.builtin.debug:
-        msg: "TODO: verify docker is installed / running"
+    # -------------------------------------------------
+    # Prérequis Docker / Python
+    # -------------------------------------------------
+    - name: Ensure python3-pip is installed
+      ansible.builtin.apt:
+        name: python3-pip
+        state: present
+        update_cache: yes
+      become: yes
+      tags: docker
 
-    - name: TODO - Deploy app + nginx (reverse proxy)
-      ansible.builtin.debug:
-        msg: "TODO: run containers + network in idempotent way"
+    - name: Ensure Python Docker SDK is installed
+      ansible.builtin.pip:
+        name: docker
+        executable: pip3
+      become: yes
+      tags: docker
 
-    - name: TODO - Post-deploy verification
+    - name: Ensure Docker is installed
+      ansible.builtin.command: docker --version
+      changed_when: false
+      tags: docker
+
+    # -------------------------------------------------
+    # Permissions Docker
+    # -------------------------------------------------
+    - name: Add ansible user to docker group
+      ansible.builtin.user:
+        name: ansible
+        groups: docker
+        append: yes
+      become: yes
+      tags: docker
+
+    # -------------------------------------------------
+    # APP (Docker Compose)
+    # -------------------------------------------------
+    - name: Create application directory
+      ansible.builtin.file:
+        path: /opt/devops-lab-app
+        state: directory
+        mode: '0755'
+        owner: ansible
+        group: ansible
+      tags: app
+
+    - name: Deploy docker-compose.yml
+      ansible.builtin.template:
+        src: docker-compose.yml.j2
+        dest: /opt/devops-lab-app/docker-compose.yml
+        mode: '0644'
+        owner: ansible
+        group: ansible
+      notify: Restart app containers
+      tags: app
+
+    - name: Run application with Docker Compose
+      community.docker.docker_compose_v2:
+        project_src: /opt/devops-lab-app
+        state: present
+      tags: app
+
+    # -------------------------------------------------
+    # NGINX (host)
+    # -------------------------------------------------
+    - name: Install Nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+        update_cache: yes
+      become: yes
+      tags: nginx
+
+    - name: Deploy Nginx configuration
+      ansible.builtin.template:
+        src: default.nginx.conf.j2
+        dest: /etc/nginx/sites-available/default
+        mode: '0644'
+      become: yes
+      notify: Reload Nginx
+      tags: nginx
+
+    - name: Ensure Nginx is started and enabled
+      ansible.builtin.systemd:
+        name: nginx
+        state: started
+        enabled: yes
+      become: yes
+      tags: nginx
+
+    - name: Remove default Nginx welcome page
+      ansible.builtin.file:
+        path: /var/www/html/index.nginx-debian.html
+        state: absent
+      become: yes
+      tags: nginx
+
+    # -------------------------------------------------
+    # Vérification
+    # -------------------------------------------------
+    - name: Post-deploy verification
       ansible.builtin.debug:
-        msg: "TODO: verify http://localhost:8080/health"
+        msg: "Application available at http://localhost:{{ nginx_port }}/flask_app/health"
+      tags: verify
+
+  handlers:
+    - name: Restart app containers
+      community.docker.docker_compose_v2:
+        project_src: /opt/devops-lab-app
+        state: restarted
+
+    - name: Reload Nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: reloaded

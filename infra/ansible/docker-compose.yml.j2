@@ -1,0 +1,15 @@
+# docker-compose.yml.j2
+# Template Jinja2 pour générer docker-compose.yml
+
+# Ne sert à rien, ancien tag pour "docker compose v1" docker compose v2 crée un warning avec ça
+#version: '3.8' 
+
+services:
+  flask_app:
+    image: "{{ APP_IMAGE }}"
+    ports:
+      - "{{ APP_PORT }}:5000"
+    environment:
+      - "FLASK_ENV={{ APP_ENV }}"
+      - "PORT=5000"
+    restart: unless-stopped
